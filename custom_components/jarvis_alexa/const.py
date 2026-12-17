@@ -1,0 +1,28 @@
+"""Constants for Jarvis for Alexa."""
+
+DOMAIN = "jarvis_alexa"
+
+CONF_SKILL_ID = "skill_id"
+CONF_AGENT_ID = "agent_id"
+CONF_VOICE = "voice"
+CONF_PATH_TOKEN = "path_token"
+
+DEFAULT_AGENT_ID = "conversation.whole_house_claude_conversation"
+DEFAULT_VOICE = "Brian"
+
+API_BASE = "/api/jarvis_alexa"
+
+# Alexa must hear back within 8 s. Say "one moment" after this long,
+# and give up waiting (answer arrives later as an event) after the second.
+PROGRESSIVE_AFTER = 2.5
+ANSWER_DEADLINE = 7.0
+
+MAX_TIMESTAMP_SKEW = 150  # seconds, Amazon's rule
+MAX_SPEECH_CHARS = 6000
+
+EVENT_REQUEST = "jarvis_alexa_request"
+EVENT_LATE_ANSWER = "jarvis_alexa_late_answer"
+SIGNAL_REQUEST = "jarvis_alexa_request_signal"
+
+STORAGE_KEY = "jarvis_alexa_rooms"
+STORAGE_VERSION = 1

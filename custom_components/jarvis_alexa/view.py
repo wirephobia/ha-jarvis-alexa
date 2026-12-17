@@ -1,0 +1,271 @@
+"""The skill endpoint: Alexa posts here, Jarvis answers."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+from html import escape
+from typing import Any
+
+from aiohttp import web
+from homeassistant.components import conversation
+from homeassistant.components.http import HomeAssistantView
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    ANSWER_DEADLINE,
+    API_BASE,
+    EVENT_LATE_ANSWER,
+    EVENT_REQUEST,
+    MAX_SPEECH_CHARS,
+    PROGRESSIVE_AFTER,
+    SIGNAL_REQUEST,
+)
+from .rooms import RoomMap
+from .verify import AlexaVerifier, VerificationError
+
+_LOGGER = logging.getLogger(__name__)
+
+ASK_INTENT = "AskJarvisIntent"
+QUERY_SLOT = "query"
+
+
+def _clean(text: str) -> str:
+    """Make an agent reply fit for speaking: no markdown, no stray symbols."""
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)  # links -> their words
+    text = re.sub(r"[*_`#>]+", "", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) > MAX_SPEECH_CHARS:
+        text = text[:MAX_SPEECH_CHARS].rsplit(". ", 1)[0] + "."
+    return text
+
+
+class JarvisAlexaView(HomeAssistantView):
+    """Receives Alexa requests on /api/jarvis_alexa/<token>."""
+
+    requires_auth = False  # Amazon signs its requests; we check that instead
+    cors_allowed = False
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        token: str,
+        verifier: AlexaVerifier,
+        rooms: RoomMap,
+        agent_id: str,
+        voice: str,
+    ) -> None:
+        self.url = f"{API_BASE}/{token}"
+        self.name = "api:jarvis_alexa"
+        self._hass = hass
+        self._verifier = verifier
+        self._rooms = rooms
+        self._agent_id = agent_id
+        self._voice = voice
+
+    # ---------- replies ----------
+
+    def _ssml(self, text: str) -> str:
+        body = escape(text, quote=False)
+        if self._voice:
+            body = f'<voice name="{escape(self._voice)}">{body}</voice>'
+        return f"<speak>{body}</speak>"
+
+    def _reply(
+        self,
+        text: str,
+        end: bool,
+        attributes: dict[str, Any] | None = None,
+        reprompt: str | None = None,
+    ) -> web.Response:
+        response: dict[str, Any] = {
+            "outputSpeech": {"type": "SSML", "ssml": self._ssml(text)},
+            "shouldEndSession": end,
+        }
+        if not end:
+            response["reprompt"] = {
+                "outputSpeech": {"type": "SSML", "ssml": self._ssml(reprompt or "Anything else?")}
+            }
+        return web.json_response(
+            {"version": "1.0", "sessionAttributes": attributes or {}, "response": response}
+        )
+
+    @staticmethod
+    def _empty() -> web.Response:
+        return web.json_response({"version": "1.0", "response": {}})
+
+    async def _progressive(self, payload: dict[str, Any], text: str) -> None:
+        """Tell the person we're working on it (Alexa's progressive response)."""
+        system = (payload.get("context") or {}).get("System") or {}
+        endpoint = system.get("apiEndpoint")
+        token = system.get("apiAccessToken")
+        request_id = (payload.get("request") or {}).get("requestId")
+        if not (endpoint and token and request_id):
+            return
+        try:
+            session = async_get_clientsession(self._hass)
+            async with session.post(
+                f"{endpoint}/v1/directives",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "header": {"requestId": request_id},
+                    "directive": {"type": "VoicePlayer.Speak", "speech": self._ssml(text)},
+                },
+                timeout=2,
+            ) as resp:
+                if resp.status >= 300:
+                    _LOGGER.debug("Progressive response refused: %s", resp.status)
+        except Exception as err:  # noqa: BLE001 - a missed "one moment" is harmless
+            _LOGGER.debug("Progressive response failed: %s", err)
+
+    # ---------- the conversation ----------
+
+    async def _converse(
+        self, text: str, conversation_id: str | None, room: str
+    ) -> conversation.ConversationResult:
+        where = (
+            f"the {room}" if room else "a room that isn't known yet"
+        )
+        extra = (
+            f"This request was spoken to an Alexa speaker in {where} and your reply "
+            "will be read aloud there by Alexa. 'Here' or 'this room' means that room. "
+            "Reply in short plain spoken sentences, with no lists or formatting."
+        )
+        kwargs: dict[str, Any] = {
+            "hass": self._hass,
+            "text": text,
+            "conversation_id": conversation_id,
+            "context": Context(),
+            "language": "en",
+            "agent_id": self._agent_id,
+        }
+        try:
+            return await conversation.async_converse(**kwargs, extra_system_prompt=extra)
+        except TypeError:
+            return await conversation.async_converse(**kwargs)
+
+    async def _answer(
+        self, payload: dict[str, Any], text: str, attrs: dict[str, Any], device_id: str
+    ) -> web.Response:
+        room = self._rooms.room(device_id)
+        started = dt_util.utcnow()
+        self._hass.bus.async_fire(
+            EVENT_REQUEST, {"device_id": device_id, "room": room, "text": text}
+        )
+        task = self._hass.async_create_task(
+            self._converse(text, attrs.get("conversation_id"), room),
+            "jarvis_alexa converse",
+        )
+
+        done, _ = await asyncio.wait({task}, timeout=PROGRESSIVE_AFTER)
+        if not done:
+            await self._progressive(payload, "One moment.")
+            remaining = ANSWER_DEADLINE - (dt_util.utcnow() - started).total_seconds()
+            done, _ = await asyncio.wait({task}, timeout=max(remaining, 0.1))
+
+        if not done:
+            def _late(fut: asyncio.Task) -> None:
+                if fut.cancelled() or fut.exception():
+                    return
+                speech = _clean(fut.result().response.speech.get("plain", {}).get("speech", ""))
+                self._hass.bus.async_fire(
+                    EVENT_LATE_ANSWER,
+                    {"device_id": device_id, "room": room, "text": text, "answer": speech},
+                )
+                self._record(device_id, room, text, speech, late=True)
+
+            task.add_done_callback(_late)
+            self._record(device_id, room, text, "(still working)")
+            return self._reply(
+                "That one's taking a while. I'll say the answer on the speaker when it's ready.",
+                end=True,
+            )
+
+        try:
+            result = task.result()
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Jarvis failed to answer %r", text)
+            return self._reply("Sorry, something went wrong. Please try again.", end=True)
+
+        speech = _clean(result.response.speech.get("plain", {}).get("speech", "")) or "Done."
+        self._record(device_id, room, text, speech)
+        attrs = {**attrs, "conversation_id": result.conversation_id}
+        keep_open = bool(attrs.get("open")) or bool(
+            getattr(result, "continue_conversation", False)
+        )
+        return self._reply(speech, end=not keep_open, attributes=attrs)
+
+    def _record(
+        self, device_id: str, room: str, text: str, answer: str, late: bool = False
+    ) -> None:
+        async_dispatcher_send(
+            self._hass,
+            SIGNAL_REQUEST,
+            {
+                "device_id": device_id,
+                "room": room,
+                "text": text,
+                "answer": answer,
+                "late": late,
+                "time": dt_util.utcnow().isoformat(),
+            },
+        )
+
+    # ---------- entry point ----------
+
+    async def post(self, request: web.Request) -> web.Response:
+        body = await request.read()
+        try:
+            payload = json.loads(body)
+        except ValueError:
+            return web.Response(status=400)
+        try:
+            await self._verifier.verify(request.headers, body, payload)
+        except VerificationError as err:
+            _LOGGER.warning("Rejected an Alexa request: %s", err)
+            return web.Response(status=400)
+
+        req = payload.get("request") or {}
+        kind = req.get("type")
+        session = payload.get("session") or {}
+        attrs: dict[str, Any] = dict(session.get("attributes") or {})
+        device_id = (
+            ((payload.get("context") or {}).get("System") or {}).get("device") or {}
+        ).get("deviceId", "")
+        self._rooms.seen(device_id)
+
+        if kind == "LaunchRequest":
+            attrs["open"] = True
+            return self._reply(
+                "Jarvis here. What can I do for you?", end=False, attributes=attrs,
+                reprompt="What can I do for you?",
+            )
+        if kind == "SessionEndedRequest":
+            return self._empty()
+        if kind != "IntentRequest":
+            return self._empty()
+
+        intent = req.get("intent") or {}
+        name = intent.get("name")
+        if name in ("AMAZON.StopIntent", "AMAZON.CancelIntent", "AMAZON.NoIntent"):
+            return self._reply("Goodbye.", end=True)
+        if name == "AMAZON.HelpIntent":
+            attrs["open"] = True
+            return self._reply(
+                "Ask me anything you'd ask Jarvis, like what's playing in the kitchen, "
+                "or turn off the office lights. What would you like?",
+                end=False, attributes=attrs,
+            )
+        if name == ASK_INTENT:
+            text = (((intent.get("slots") or {}).get(QUERY_SLOT) or {}).get("value") or "").strip()
+            if not text:
+                attrs["open"] = True
+                return self._reply("Sorry, I didn't catch that. What was it?", end=False, attributes=attrs)
+            return await self._answer(payload, text, attrs, device_id)
+
+        return self._reply("Sorry, I can't do that one.", end=True)

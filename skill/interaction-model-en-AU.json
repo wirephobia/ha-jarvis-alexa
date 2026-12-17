@@ -1,0 +1,41 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "my jarvis",
+      "intents": [
+        {
+          "name": "AskJarvisIntent",
+          "slots": [{ "name": "query", "type": "JarvisQuery" }],
+          "samples": ["{query}", "to {query}", "about {query}", "for {query}", "whether {query}", "if {query}"]
+        },
+        { "name": "AMAZON.CancelIntent", "samples": [] },
+        { "name": "AMAZON.HelpIntent", "samples": [] },
+        { "name": "AMAZON.StopIntent", "samples": [] },
+        { "name": "AMAZON.NoIntent", "samples": [] },
+        { "name": "AMAZON.NavigateHomeIntent", "samples": [] }
+      ],
+      "types": [
+        {
+          "name": "JarvisQuery",
+          "values": [
+            { "name": { "value": "what's playing" } },
+            { "name": { "value": "what song is playing in the kitchen" } },
+            { "name": { "value": "turn off the office lights" } },
+            { "name": { "value": "how's the weather tomorrow" } },
+            { "name": { "value": "warm the master bedroom to twenty two degrees" } },
+            { "name": { "value": "where is bex" } },
+            { "name": { "value": "remind me when bex leaves the house to test the doorbell" } },
+            { "name": { "value": "is the garage door open" } },
+            { "name": { "value": "how much is the home battery charged and is fred plugged in" } },
+            { "name": { "value": "what's on the agenda today" } },
+            { "name": { "value": "skip this song" } },
+            { "name": { "value": "who rang the doorbell last" } },
+            { "name": { "value": "play some jazz in the office" } },
+            { "name": { "value": "how long until the free power window ends" } },
+            { "name": { "value": "set the air con to cool" } }
+          ]
+        }
+      ]
+    }
+  }
+}

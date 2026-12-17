@@ -1,0 +1,16 @@
+set_room:
+  fields:
+    device_id:
+      required: true
+      selector:
+        text:
+    room:
+      required: true
+      selector:
+        text:
+forget_speaker:
+  fields:
+    device_id:
+      required: true
+      selector:
+        text:

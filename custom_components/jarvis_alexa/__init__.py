@@ -1,0 +1,100 @@
+"""Jarvis for Alexa: an Alexa custom skill endpoint that hands speech to Jarvis."""
+
+from __future__ import annotations
+
+import logging
+
+import voluptuous as vol
+from homeassistant.components import persistent_notification
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.network import NoURLAvailableError, get_url
+
+from .const import (
+    API_BASE,
+    CONF_AGENT_ID,
+    CONF_PATH_TOKEN,
+    CONF_SKILL_ID,
+    CONF_VOICE,
+    DEFAULT_AGENT_ID,
+    DEFAULT_VOICE,
+    DOMAIN,
+)
+from .rooms import RoomMap
+from .verify import AlexaVerifier
+from .view import JarvisAlexaView
+
+_LOGGER = logging.getLogger(__name__)
+PLATFORMS = [Platform.SENSOR]
+
+SET_ROOM_SCHEMA = vol.Schema(
+    {vol.Required("device_id"): cv.string, vol.Required("room"): cv.string}
+)
+FORGET_SCHEMA = vol.Schema({vol.Required("device_id"): cv.string})
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    rooms = RoomMap(hass)
+    await rooms.async_load()
+    data = {**entry.data, **entry.options}
+    verifier = AlexaVerifier(hass, data[CONF_SKILL_ID])
+    view = JarvisAlexaView(
+        hass,
+        data[CONF_PATH_TOKEN],
+        verifier,
+        rooms,
+        data.get(CONF_AGENT_ID) or DEFAULT_AGENT_ID,
+        data.get(CONF_VOICE, DEFAULT_VOICE),
+    )
+    store = hass.data.setdefault(DOMAIN, {})
+    registered: JarvisAlexaView | None = store.get("view")
+    if registered is None or registered.url != view.url:
+        hass.http.register_view(view)
+        store["view"] = view
+    else:
+        # HTTP views can't be removed; point the live one at the new settings.
+        registered.__dict__.update(
+            {k: v for k, v in view.__dict__.items() if k.startswith("_")}
+        )
+    store[entry.entry_id] = {"rooms": rooms}
+
+    async def set_room(call: ServiceCall) -> None:
+        rooms.set_room(call.data["device_id"], call.data["room"])
+
+    async def forget(call: ServiceCall) -> None:
+        rooms.forget(call.data["device_id"])
+
+    hass.services.async_register(DOMAIN, "set_room", set_room, SET_ROOM_SCHEMA)
+    hass.services.async_register(DOMAIN, "forget_speaker", forget, FORGET_SCHEMA)
+
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    if not entry.data.get("announced"):
+        try:
+            base = get_url(hass, allow_internal=False, prefer_cloud=True)
+        except NoURLAvailableError:
+            base = "https://<your Home Assistant Cloud address>"
+        persistent_notification.async_create(
+            hass,
+            "Paste this into the Alexa developer console, under **Endpoint → HTTPS → "
+            f"Default Region**:\n\n`{base}{API_BASE}/{data[CONF_PATH_TOKEN]}`\n\n"
+            "For the certificate, choose \"My development endpoint has a certificate "
+            "from a trusted certificate authority\".",
+            title="Jarvis for Alexa: skill endpoint",
+            notification_id="jarvis_alexa_endpoint",
+        )
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, "announced": True}
+        )
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if ok:
+        hass.data[DOMAIN].pop(entry.entry_id, None)
+        hass.services.async_remove(DOMAIN, "set_room")
+        hass.services.async_remove(DOMAIN, "forget_speaker")
+    return ok

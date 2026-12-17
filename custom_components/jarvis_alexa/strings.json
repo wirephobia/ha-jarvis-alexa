@@ -1,0 +1,32 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Jarvis for Alexa",
+        "description": "Connects your private Alexa skill to a Home Assistant conversation agent.",
+        "data": {
+          "skill_id": "Alexa skill ID (amzn1.ask.skill...)",
+          "agent_id": "Conversation agent",
+          "voice": "Amazon voice for replies (blank = Alexa's own)"
+        }
+      }
+    },
+    "error": { "bad_skill_id": "That doesn't look like a skill ID; it starts with amzn1.ask.skill." },
+    "abort": { "already_configured": "This skill is already set up." }
+  },
+  "services": {
+    "set_room": {
+      "name": "Set speaker room",
+      "description": "Names the room an Alexa speaker is in.",
+      "fields": {
+        "device_id": { "name": "Speaker ID", "description": "From the Last request sensor's device_id." },
+        "room": { "name": "Room", "description": "Room name, e.g. Kitchen." }
+      }
+    },
+    "forget_speaker": {
+      "name": "Forget speaker",
+      "description": "Removes a speaker from the room list.",
+      "fields": { "device_id": { "name": "Speaker ID", "description": "The speaker to forget." } }
+    }
+  }
+}
