@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
 
+import aiohttp
 import certifi
 from cryptography import x509
 from cryptography.exceptions import InvalidSignature
@@ -95,7 +96,7 @@ class AlexaVerifier:
         if self._roots is None:
             self._roots = await self._hass.async_add_executor_job(_load_roots)
         session = async_get_clientsession(self._hass)
-        async with session.get(url, timeout=5) as resp:
+        async with session.get(url, timeout=aiohttp.ClientTimeout(total=5)) as resp:
             if resp.status != 200:
                 raise VerificationError(f"certificate download failed ({resp.status})")
             pem = await resp.read()

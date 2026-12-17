@@ -9,6 +9,7 @@ import re
 from html import escape
 from typing import Any
 
+import aiohttp
 from aiohttp import web
 from homeassistant.components import conversation
 from homeassistant.components.http import HomeAssistantView
@@ -116,7 +117,7 @@ class JarvisAlexaView(HomeAssistantView):
                     "header": {"requestId": request_id},
                     "directive": {"type": "VoicePlayer.Speak", "speech": self._ssml(text)},
                 },
-                timeout=2,
+                timeout=aiohttp.ClientTimeout(total=2),
             ) as resp:
                 if resp.status >= 300:
                     _LOGGER.debug("Progressive response refused: %s", resp.status)
@@ -218,7 +219,19 @@ class JarvisAlexaView(HomeAssistantView):
 
     # ---------- entry point ----------
 
+    async def get(self, request: web.Request) -> web.Response:
+        """Opening the endpoint in a browser confirms the address is right."""
+        return web.Response(text="Jarvis for Alexa is listening. Alexa sends its requests here.")
+
     async def post(self, request: web.Request) -> web.Response:
+        _LOGGER.debug("Alexa request arrived from %s", request.remote)
+        try:
+            return await self._handle(request)
+        except Exception:  # noqa: BLE001 - always log, never hang Alexa
+            _LOGGER.exception("Failed to handle an Alexa request")
+            return self._reply("Sorry, something went wrong in Home Assistant.", end=True)
+
+    async def _handle(self, request: web.Request) -> web.Response:
         body = await request.read()
         try:
             payload = json.loads(body)
