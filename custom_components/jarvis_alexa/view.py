@@ -283,6 +283,9 @@ class JarvisAlexaView(HomeAssistantView):
                 reprompt="What can I do for you?",
             )
         if kind == "SessionEndedRequest":
+            reason = req.get("reason") or "ended"
+            err = (req.get("error") or {}).get("message")
+            self._record(device_id, self._rooms.room(device_id), f"(session {reason.lower()})", err or "")
             return self._empty()
         if kind != "IntentRequest":
             return self._empty()
@@ -290,6 +293,7 @@ class JarvisAlexaView(HomeAssistantView):
         intent = req.get("intent") or {}
         name = intent.get("name")
         if name in ("AMAZON.StopIntent", "AMAZON.CancelIntent", "AMAZON.NoIntent"):
+            self._record(device_id, self._rooms.room(device_id), f"({name.split('.')[-1]})", "Goodbye.")
             return self._reply("Goodbye.", end=True)
         if name == "AMAZON.HelpIntent":
             attrs["open"] = True
@@ -304,6 +308,9 @@ class JarvisAlexaView(HomeAssistantView):
                 r"^(alexa\s+)?(?:(?:open|ask|tell|start|launch)\s+(?:my\s+)?jarvis|my\s+jarvis)\b[\s,]*(to\s+|about\s+)?",
                 "", text, flags=re.IGNORECASE,
             ).strip()
+            if _QUIT.match(text):
+                self._record(device_id, self._rooms.room(device_id), text, "Goodbye.")
+                return self._reply("Goodbye.", end=True)
             if not text:
                 attrs["open"] = True
                 return self._reply(
@@ -333,6 +340,12 @@ class WrongPathView(HomeAssistantView):
         return web.Response(status=404)
 
 
+_QUIT = re.compile(
+    r"^(alexa\s+)?(stop|exit|quit|cancel|end|finish|bye|goodbye|good\s*bye|"
+    r"no( thanks| thank you)?|nothing( else)?|that'?s (all|it)|that is (all|it)|"
+    r"i'?m (done|finished)|thanks?( you)?( jarvis)?|never ?mind)[\s.!]*$",
+    re.IGNORECASE,
+)
 _ROOMLESS_COMMAND = re.compile(
     r"^(please\s+)?(turn|switch|put)\s+(on|off)\s+(the\s+|all\s+(the\s+)?)?"
     r"(lights?|lamps?|fans?|air\s*con|aircon)\s*$|^(open|close)\s+the\s+(blinds?|curtains?)\s*$",
