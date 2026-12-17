@@ -224,9 +224,11 @@ class JarvisAlexaView(HomeAssistantView):
         return web.Response(text="Jarvis for Alexa is listening. Alexa sends its requests here.")
 
     async def post(self, request: web.Request) -> web.Response:
-        _LOGGER.debug("Alexa request arrived from %s", request.remote)
+        _LOGGER.warning("Alexa request arrived from %s", request.remote)
         try:
-            return await self._handle(request)
+            resp = await self._handle(request)
+            _LOGGER.warning("Answered the Alexa request with HTTP %s", resp.status)
+            return resp
         except Exception:  # noqa: BLE001 - always log, never hang Alexa
             _LOGGER.exception("Failed to handle an Alexa request")
             return self._reply("Sorry, something went wrong in Home Assistant.", end=True)
@@ -282,3 +284,18 @@ class JarvisAlexaView(HomeAssistantView):
             return await self._answer(payload, text, attrs, device_id)
 
         return self._reply("Sorry, I can't do that one.", end=True)
+
+
+class WrongPathView(HomeAssistantView):
+    """Logs requests to /api/jarvis_alexa/<anything else>, to spot a wrong address."""
+
+    url = f"{API_BASE}/{{rest}}"
+    name = "api:jarvis_alexa:wrong_path"
+    requires_auth = False
+
+    async def post(self, request: web.Request, rest: str) -> web.Response:
+        _LOGGER.warning(
+            "Alexa request to a wrong address (code %s...%s, %d characters)",
+            rest[:3], rest[-3:], len(rest),
+        )
+        return web.Response(status=404)

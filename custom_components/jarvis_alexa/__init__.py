@@ -24,7 +24,7 @@ from .const import (
 )
 from .rooms import RoomMap
 from .verify import AlexaVerifier
-from .view import JarvisAlexaView
+from .view import JarvisAlexaView, WrongPathView
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.SENSOR]
@@ -53,6 +53,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if registered is None or registered.url != view.url:
         hass.http.register_view(view)
         store["view"] = view
+        if not store.get("wrong_path"):
+            hass.http.register_view(WrongPathView())
+            store["wrong_path"] = True
     else:
         # HTTP views can't be removed; point the live one at the new settings.
         registered.__dict__.update(
