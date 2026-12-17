@@ -11,22 +11,47 @@
         }
       }
     },
-    "error": { "bad_skill_id": "That doesn't look like a skill ID; it starts with amzn1.ask.skill." },
-    "abort": { "already_configured": "This skill is already set up." }
+    "error": {
+      "bad_skill_id": "That doesn't look like a skill ID; it starts with amzn1.ask.skill."
+    },
+    "abort": {
+      "already_configured": "This skill is already set up."
+    }
   },
   "services": {
     "set_room": {
       "name": "Set speaker room",
       "description": "Names the room an Alexa speaker is in.",
       "fields": {
-        "device_id": { "name": "Speaker ID", "description": "From the Last request sensor's device_id." },
-        "room": { "name": "Room", "description": "Room name, e.g. Kitchen." }
+        "device_id": {
+          "name": "Speaker ID",
+          "description": "From the Last request sensor's device_id."
+        },
+        "room": {
+          "name": "Room",
+          "description": "Room name, e.g. Kitchen."
+        }
       }
     },
     "forget_speaker": {
       "name": "Forget speaker",
       "description": "Removes a speaker from the room list.",
-      "fields": { "device_id": { "name": "Speaker ID", "description": "The speaker to forget." } }
+      "fields": {
+        "device_id": {
+          "name": "Speaker ID",
+          "description": "The speaker to forget."
+        }
+      }
+    },
+    "cinema_sessions": {
+      "name": "Cinema session times",
+      "description": "Gets this week's films and session times at Cineplex Victoria Point.",
+      "fields": {
+        "cinema": {
+          "name": "Cinema",
+          "description": "Only 'victoria point' for now."
+        }
+      }
     }
   }
 }

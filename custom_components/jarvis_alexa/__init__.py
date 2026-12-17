@@ -8,7 +8,7 @@ import voluptuous as vol
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 
@@ -22,6 +22,7 @@ from .const import (
     DEFAULT_VOICE,
     DOMAIN,
 )
+from .cinema import async_sessions
 from .rooms import RoomMap
 from .verify import AlexaVerifier
 from .view import CertificateView, JarvisAlexaView, WrongPathView
@@ -72,6 +73,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.services.async_register(DOMAIN, "set_room", set_room, SET_ROOM_SCHEMA)
     hass.services.async_register(DOMAIN, "forget_speaker", forget, FORGET_SCHEMA)
+
+    async def cinema_sessions(call: ServiceCall) -> ServiceResponse:
+        return await async_sessions(hass, call.data.get("cinema", "victoria point"))
+
+    hass.services.async_register(
+        DOMAIN, "cinema_sessions", cinema_sessions,
+        vol.Schema({vol.Optional("cinema", default="victoria point"): cv.string}),
+        supports_response=SupportsResponse.ONLY,
+    )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 

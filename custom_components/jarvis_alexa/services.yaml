@@ -14,3 +14,10 @@ forget_speaker:
       required: true
       selector:
         text:
+
+cinema_sessions:
+  fields:
+    cinema:
+      example: victoria point
+      selector:
+        text:
