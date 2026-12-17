@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import html
+import logging
 import re
+import time
 from typing import Any
 
 import aiohttp
@@ -12,6 +14,7 @@ import aiohttp
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+_LOGGER = logging.getLogger(__name__)
 BASE = "https://www.cineplex.com.au"
 CINEMAS = {"victoria point": "VictoriaPoint"}
 _DAY = re.compile(
@@ -70,27 +73,57 @@ def _target_date(day: str):
         return None
 
 
-async def async_sessions(
-    hass: HomeAssistant, cinema: str = "victoria point", day: str | None = None, film: str | None = None
-) -> dict[str, Any]:
-    """Fetch the cinema's sessions: one day's, or (with no day) just the film list."""
-    slug = CINEMAS.get(cinema.lower().strip(), "VictoriaPoint")
+_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+CACHE_SECONDS = 3 * 3600
+
+
+async def async_refresh(hass: HomeAssistant, slug: str = "VictoriaPoint") -> list[dict[str, Any]]:
+    """Fetch every film's sessions (a few at a time) and keep them in the cache."""
     session = async_get_clientsession(hass)
-    timeout = aiohttp.ClientTimeout(total=10)
+    timeout = aiohttp.ClientTimeout(total=15)
     headers = {"User-Agent": "Mozilla/5.0 (Home Assistant)"}
     async with session.get(f"{BASE}/MovieSessions/{slug}", timeout=timeout, headers=headers) as resp:
         page = await resp.text()
     ids = re.findall(r'movies\.push\("(\d+)"\)', page)
     loc = re.search(r"loadMovieSessionGrid\(movies,\s*(\d+)", page)
     if not ids or not loc:
-        return {"cinema": cinema, "error": "Couldn't read the session list from the cinema's site."}
+        raise ValueError("no film list on the page")
+    gate = asyncio.Semaphore(3)
 
     async def grid(movie_id: str) -> dict[str, Any] | None:
         url = f"{BASE}/MovieSessions/MovieSessionGrid/{movie_id}/{loc.group(1)}/false"
-        async with session.get(url, timeout=timeout, headers=headers) as r:
-            return _parse_grid(await r.text())
+        async with gate:
+            for _ in range(2):
+                try:
+                    async with session.get(url, timeout=timeout, headers=headers) as r:
+                        return _parse_grid(await r.text())
+                except (aiohttp.ClientError, asyncio.TimeoutError):
+                    continue
+        return None
 
     films = [f for f in await asyncio.gather(*(grid(i) for i in ids)) if f]
+    if not films:
+        raise ValueError("no sessions read")
+    _CACHE[slug] = (time.monotonic(), films)
+    return films
+
+
+async def async_sessions(
+    hass: HomeAssistant, cinema: str = "victoria point", day: str | None = None, film: str | None = None
+) -> dict[str, Any]:
+    """Fetch the cinema's sessions: one day's, or (with no day) just the film list."""
+    slug = CINEMAS.get(cinema.lower().strip(), "VictoriaPoint")
+    cached = _CACHE.get(slug)
+    if cached and time.monotonic() - cached[0] < CACHE_SECONDS:
+        films = cached[1]
+    else:
+        try:
+            films = await async_refresh(hass, slug)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Couldn't read Cineplex sessions: %s", err)
+            if not cached:
+                return {"cinema": f"Cineplex {cinema.title()}", "error": "The cinema's website isn't answering right now."}
+            films = cached[1]
     if film:
         want = film.lower()
         films = [f for f in films if want in f["film"].lower()] or films

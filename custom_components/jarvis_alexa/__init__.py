@@ -22,7 +22,7 @@ from .const import (
     DEFAULT_VOICE,
     DOMAIN,
 )
-from .cinema import async_sessions
+from .cinema import async_refresh, async_sessions
 from .rooms import RoomMap
 from .verify import AlexaVerifier
 from .view import CertificateView, JarvisAlexaView, WrongPathView
@@ -88,6 +88,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         }),
         supports_response=SupportsResponse.ONLY,
     )
+
+    # Keep the cinema sessions fresh in the background, so answers are instant.
+    from datetime import timedelta
+
+    from homeassistant.helpers.event import async_call_later, async_track_time_interval
+
+    async def _refresh_cinema(_now=None) -> None:
+        try:
+            await async_refresh(hass)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Cinema refresh failed: %s", err)
+
+    entry.async_on_unload(async_track_time_interval(hass, _refresh_cinema, timedelta(hours=1)))
+    entry.async_on_unload(async_call_later(hass, 60, _refresh_cinema))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
