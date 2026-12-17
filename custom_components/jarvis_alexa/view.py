@@ -137,8 +137,18 @@ class JarvisAlexaView(HomeAssistantView):
         extra = (
             f"This request was spoken to an Alexa speaker in {where} and your reply "
             "will be read aloud there by Alexa. 'Here' or 'this room' means that room. "
-            "Reply in short plain spoken sentences, with no lists or formatting."
+            + (
+                f"When a request about lights, fans, blinds, air con, media or other devices "
+                f"names no room, it means the {room}: act on the {room} without asking "
+                f"which area. "
+                if room else ""
+            )
+            + "Reply in short plain spoken sentences, with no lists or formatting."
         )
+        # Room-less device commands ("turn on the lights") get the speaker's room,
+        # so Home Assistant's own sentences can handle them like an area satellite.
+        if room and _ROOMLESS_COMMAND.match(text) and not _NAMES_A_PLACE.search(text):
+            text = f"{text} in the {room}"
         # Like the Voice PE pipeline's "prefer local": Home Assistant's own sentences
         # (and our conversation-trigger automations) answer first; Claude otherwise.
         local = await conversation.async_converse(
@@ -321,6 +331,14 @@ class WrongPathView(HomeAssistantView):
             rest[:3], rest[-3:], len(rest),
         )
         return web.Response(status=404)
+
+
+_ROOMLESS_COMMAND = re.compile(
+    r"^(please\s+)?(turn|switch|put)\s+(on|off)\s+(the\s+|all\s+(the\s+)?)?"
+    r"(lights?|lamps?|fans?|air\s*con|aircon)\s*$|^(open|close)\s+the\s+(blinds?|curtains?)\s*$",
+    re.IGNORECASE,
+)
+_NAMES_A_PLACE = re.compile(r"\b(in|on|at)\s+the\b|\b(room|upstairs|downstairs)\b", re.IGNORECASE)
 
 
 class CertificateView(HomeAssistantView):
