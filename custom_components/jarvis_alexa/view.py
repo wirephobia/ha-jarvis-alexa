@@ -14,6 +14,7 @@ from aiohttp import web
 from homeassistant.components import conversation
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import Context, HomeAssistant
+from homeassistant.helpers import intent
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
@@ -137,6 +138,16 @@ class JarvisAlexaView(HomeAssistantView):
             "will be read aloud there by Alexa. 'Here' or 'this room' means that room. "
             "Reply in short plain spoken sentences, with no lists or formatting."
         )
+        # Like the Voice PE pipeline's "prefer local": Home Assistant's own sentences
+        # (and our conversation-trigger automations) answer first; Claude otherwise.
+        local = await conversation.async_converse(
+            hass=self._hass, text=text, conversation_id=None, context=Context(),
+            language="en", agent_id="conversation.home_assistant",
+        )
+        if local.response.response_type != intent.IntentResponseType.ERROR:
+            _LOGGER.debug("Answered locally: %r", text)
+            local.conversation_id = conversation_id or local.conversation_id
+            return local
         kwargs: dict[str, Any] = {
             "hass": self._hass,
             "text": text,
@@ -224,10 +235,10 @@ class JarvisAlexaView(HomeAssistantView):
         return web.Response(text="Jarvis for Alexa is listening. Alexa sends its requests here.")
 
     async def post(self, request: web.Request) -> web.Response:
-        _LOGGER.warning("Alexa request arrived from %s", request.remote)
+        _LOGGER.debug("Alexa request arrived from %s", request.remote)
         try:
             resp = await self._handle(request)
-            _LOGGER.warning("Answered the Alexa request with HTTP %s", resp.status)
+            _LOGGER.debug("Answered the Alexa request with HTTP %s", resp.status)
             return resp
         except Exception:  # noqa: BLE001 - always log, never hang Alexa
             _LOGGER.exception("Failed to handle an Alexa request")
@@ -278,6 +289,16 @@ class JarvisAlexaView(HomeAssistantView):
             )
         if name == ASK_INTENT:
             text = (((intent.get("slots") or {}).get(QUERY_SLOT) or {}).get("value") or "").strip()
+            text = re.sub(
+                r"^(alexa\s+)?(open|ask|tell|start|launch)\s+(my\s+)?jarvis\b[\s,]*(to\s+|about\s+)?",
+                "", text, flags=re.IGNORECASE,
+            ).strip()
+            if not text:
+                attrs["open"] = True
+                return self._reply(
+                    "Jarvis here. What can I do for you?", end=False, attributes=attrs,
+                    reprompt="What can I do for you?",
+                )
             if not text:
                 attrs["open"] = True
                 return self._reply("Sorry, I didn't catch that. What was it?", end=False, attributes=attrs)
