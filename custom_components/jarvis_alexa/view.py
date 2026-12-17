@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import random
 import re
 import ssl
 from html import escape
@@ -187,7 +188,7 @@ class JarvisAlexaView(HomeAssistantView):
 
         done, _ = await asyncio.wait({task}, timeout=PROGRESSIVE_AFTER)
         if not done:
-            await self._progressive(payload, "One moment.")
+            await self._progressive(payload, random.choice(HOLDING_PHRASES))
             remaining = ANSWER_DEADLINE - (dt_util.utcnow() - started).total_seconds()
             done, _ = await asyncio.wait({task}, timeout=max(remaining, 0.1))
 
@@ -340,6 +341,13 @@ class WrongPathView(HomeAssistantView):
         return web.Response(status=404)
 
 
+HOLDING_PHRASES = (
+    "One moment.",
+    "Just checking.",
+    "Give me a moment.",
+    "One second.",
+    "Hold on.",
+)
 _QUIT = re.compile(
     r"^(alexa\s+)?(stop|exit|quit|cancel|end|finish|bye|goodbye|good\s*bye|"
     r"no( thanks| thank you)?|nothing( else)?|that'?s (all|it)|that is (all|it)|"
