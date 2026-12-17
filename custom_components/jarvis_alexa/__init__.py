@@ -24,7 +24,7 @@ from .const import (
 )
 from .rooms import RoomMap
 from .verify import AlexaVerifier
-from .view import JarvisAlexaView, WrongPathView
+from .view import CertificateView, JarvisAlexaView, WrongPathView
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.SENSOR]
@@ -52,6 +52,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     registered: JarvisAlexaView | None = store.get("view")
     if registered is None or registered.url != view.url:
         hass.http.register_view(view)
+        hass.http.register_view(CertificateView(data[CONF_PATH_TOKEN]))
         store["view"] = view
         if not store.get("wrong_path"):
             hass.http.register_view(WrongPathView())

@@ -6,13 +6,14 @@ import asyncio
 import json
 import logging
 import re
+import ssl
 from html import escape
 from typing import Any
 
 import aiohttp
 from aiohttp import web
 from homeassistant.components import conversation
-from homeassistant.components.http import HomeAssistantView
+from homeassistant.components.http import KEY_HASS, HomeAssistantView
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import intent
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -320,3 +321,27 @@ class WrongPathView(HomeAssistantView):
             rest[:3], rest[-3:], len(rest),
         )
         return web.Response(status=404)
+
+
+class CertificateView(HomeAssistantView):
+    """GET <endpoint>/certificate.pem: the Home Assistant Cloud certificate to upload to Alexa."""
+
+    requires_auth = False
+
+    def __init__(self, token: str) -> None:
+        self.url = f"{API_BASE}/{token}/certificate.pem"
+        self.name = "api:jarvis_alexa:certificate"
+
+    async def get(self, request: web.Request) -> web.Response:
+        hass = request.app[KEY_HASS]
+        from urllib.parse import urlparse
+
+        from homeassistant.helpers.network import get_url
+
+        host = urlparse(get_url(hass, allow_internal=False, prefer_cloud=True)).hostname
+        pem = await hass.async_add_executor_job(ssl.get_server_certificate, (host, 443))
+        return web.Response(
+            text=pem,
+            content_type="application/x-pem-file",
+            headers={"Content-Disposition": 'attachment; filename="ha-cloud-certificate.pem"'},
+        )
