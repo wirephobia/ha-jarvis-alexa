@@ -66,5 +66,5 @@ async def async_sessions(hass: HomeAssistant, cinema: str = "victoria point") ->
 
     films = [f for f in await asyncio.gather(*(grid(i) for i in ids)) if f]
     return {"cinema": f"Cineplex {cinema.title()}", "source": f"{BASE}/MovieSessions/{slug}",
-            "legend": "Sessions are 2D unless marked: 3D, DX = Deluxe (recliners, 18+ unless family), DF = Deluxe Family.",
+            "legend": "Sessions are 2D unless marked: 3D, DX = Deluxe, DF = Deluxe Family, 3F = 3D Family.",
             "films": films}
