@@ -75,11 +75,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.services.async_register(DOMAIN, "forget_speaker", forget, FORGET_SCHEMA)
 
     async def cinema_sessions(call: ServiceCall) -> ServiceResponse:
-        return await async_sessions(hass, call.data.get("cinema", "victoria point"))
+        return await async_sessions(
+            hass, call.data.get("cinema", "victoria point"), call.data.get("day"), call.data.get("film")
+        )
 
     hass.services.async_register(
         DOMAIN, "cinema_sessions", cinema_sessions,
-        vol.Schema({vol.Optional("cinema", default="victoria point"): cv.string}),
+        vol.Schema({
+            vol.Optional("cinema", default="victoria point"): cv.string,
+            vol.Optional("day"): cv.string,
+            vol.Optional("film"): cv.string,
+        }),
         supports_response=SupportsResponse.ONLY,
     )
 

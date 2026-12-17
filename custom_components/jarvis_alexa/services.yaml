@@ -21,3 +21,11 @@ cinema_sessions:
       example: victoria point
       selector:
         text:
+    day:
+      example: saturday
+      selector:
+        text:
+    film:
+      example: dune
+      selector:
+        text:

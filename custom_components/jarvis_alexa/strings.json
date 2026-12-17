@@ -50,6 +50,14 @@
         "cinema": {
           "name": "Cinema",
           "description": "Only 'victoria point' for now."
+        },
+        "day": {
+          "name": "Day",
+          "description": "today, tomorrow, a weekday or a date (YYYY-MM-DD). Leave out to get only the film list."
+        },
+        "film": {
+          "name": "Film",
+          "description": "Part of a film's title, to show only that film."
         }
       }
     }
