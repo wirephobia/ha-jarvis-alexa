@@ -290,7 +290,7 @@ class JarvisAlexaView(HomeAssistantView):
         if name == ASK_INTENT:
             text = (((intent.get("slots") or {}).get(QUERY_SLOT) or {}).get("value") or "").strip()
             text = re.sub(
-                r"^(alexa\s+)?(open|ask|tell|start|launch)\s+(my\s+)?jarvis\b[\s,]*(to\s+|about\s+)?",
+                r"^(alexa\s+)?(?:(?:open|ask|tell|start|launch)\s+(?:my\s+)?jarvis|my\s+jarvis)\b[\s,]*(to\s+|about\s+)?",
                 "", text, flags=re.IGNORECASE,
             ).strip()
             if not text:

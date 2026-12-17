@@ -15,6 +15,7 @@ import binascii
 import logging
 import posixpath
 import time
+import warnings
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
@@ -55,7 +56,9 @@ def _check_cert_url(url: str) -> None:
 
 
 def _load_roots() -> Store:
-    with open(certifi.where(), "rb") as fh:
+    with open(certifi.where(), "rb") as fh, warnings.catch_warnings():
+        # A few old roots in the bundle have non-positive serials; harmless here.
+        warnings.simplefilter("ignore")
         return Store(x509.load_pem_x509_certificates(fh.read()))
 
 
