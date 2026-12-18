@@ -329,6 +329,8 @@ class JarvisAlexaView(HomeAssistantView):
                 r"^(alexa\s+)?(?:(?:open|ask|tell|start|launch)\s+(?:my\s+)?jarvis|my\s+jarvis)\b[\s,]*(to\s+|about\s+)?",
                 "", text, flags=re.IGNORECASE,
             ).strip()
+            # Alexa hears the name "Jase" as "Jas", "Jays" or "Jace".
+            text = re.sub(r"\b(jas|jays|jace|jaze)\b", "Jase", text, flags=re.IGNORECASE)
             if _QUIT.match(text):
                 self._record(device_id, self._rooms.room(device_id), text, "Goodbye.")
                 return self._reply("Goodbye.", end=True)
