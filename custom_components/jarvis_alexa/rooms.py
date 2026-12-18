@@ -5,14 +5,14 @@ from __future__ import annotations
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
-from .const import STORAGE_KEY, STORAGE_VERSION
+from .const import PEOPLE_STORAGE_KEY, STORAGE_KEY, STORAGE_VERSION
 
 
 class RoomMap:
     """device_id (Alexa's, per skill) -> room name; '' while not yet named."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
-        self._store: Store[dict[str, str]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+    def __init__(self, hass: HomeAssistant, key: str = STORAGE_KEY) -> None:
+        self._store: Store[dict[str, str]] = Store(hass, STORAGE_VERSION, key)
         self.devices: dict[str, str] = {}
 
     async def async_load(self) -> None:
@@ -33,3 +33,17 @@ class RoomMap:
     def forget(self, device_id: str) -> None:
         self.devices.pop(device_id, None)
         self._store.async_delay_save(lambda: self.devices, 1)
+
+
+class PeopleMap(RoomMap):
+    """Alexa voice ID personId (per skill) -> person's name; '' while not yet named.
+
+    Alexa only sends a personId when Skill Personalization is on for the skill and
+    the speaker's voice was recognised (Voice ID in the Alexa app).
+    """
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        super().__init__(hass, PEOPLE_STORAGE_KEY)
+
+    def name(self, person_id: str) -> str:
+        return self.devices.get(person_id, "")

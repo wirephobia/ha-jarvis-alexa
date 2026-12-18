@@ -25,4 +25,5 @@ EVENT_LATE_ANSWER = "jarvis_alexa_late_answer"
 SIGNAL_REQUEST = "jarvis_alexa_request_signal"
 
 STORAGE_KEY = "jarvis_alexa_rooms"
+PEOPLE_STORAGE_KEY = "jarvis_alexa_people"
 STORAGE_VERSION = 1

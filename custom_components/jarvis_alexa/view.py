@@ -30,7 +30,7 @@ from .const import (
     PROGRESSIVE_AFTER,
     SIGNAL_REQUEST,
 )
-from .rooms import RoomMap
+from .rooms import PeopleMap, RoomMap
 from .verify import AlexaVerifier, VerificationError
 
 _LOGGER = logging.getLogger(__name__)
@@ -61,6 +61,7 @@ class JarvisAlexaView(HomeAssistantView):
         token: str,
         verifier: AlexaVerifier,
         rooms: RoomMap,
+        people: PeopleMap,
         agent_id: str,
         voice: str,
     ) -> None:
@@ -69,6 +70,7 @@ class JarvisAlexaView(HomeAssistantView):
         self._hass = hass
         self._verifier = verifier
         self._rooms = rooms
+        self._people = people
         self._agent_id = agent_id
         self._voice = voice
 
@@ -130,7 +132,7 @@ class JarvisAlexaView(HomeAssistantView):
     # ---------- the conversation ----------
 
     async def _converse(
-        self, text: str, conversation_id: str | None, room: str
+        self, text: str, conversation_id: str | None, room: str, person: str = ""
     ) -> conversation.ConversationResult:
         where = (
             f"the {room}" if room else "a room that isn't known yet"
@@ -143,6 +145,12 @@ class JarvisAlexaView(HomeAssistantView):
                 f"names no room, it means the {room}: act on the {room} without asking "
                 f"which area. "
                 if room else ""
+            )
+            + (
+                f"Alexa recognised the voice: the person speaking is {person}. 'I', 'me' "
+                f"and 'my' mean {person}, and 'you' in your reply is {person}. "
+                if person else
+                "Alexa didn't recognise who is speaking. "
             )
             + "Reply in short plain spoken sentences, with no lists or formatting."
         )
@@ -174,15 +182,18 @@ class JarvisAlexaView(HomeAssistantView):
             return await conversation.async_converse(**kwargs)
 
     async def _answer(
-        self, payload: dict[str, Any], text: str, attrs: dict[str, Any], device_id: str
+        self, payload: dict[str, Any], text: str, attrs: dict[str, Any], device_id: str,
+        person_id: str = "",
     ) -> web.Response:
         room = self._rooms.room(device_id)
+        person = self._people.name(person_id) if person_id else ""
         started = dt_util.utcnow()
         self._hass.bus.async_fire(
-            EVENT_REQUEST, {"device_id": device_id, "room": room, "text": text}
+            EVENT_REQUEST,
+            {"device_id": device_id, "room": room, "text": text, "person": person},
         )
         task = self._hass.async_create_task(
-            self._converse(text, attrs.get("conversation_id"), room),
+            self._converse(text, attrs.get("conversation_id"), room, person),
             "jarvis_alexa converse",
         )
 
@@ -199,12 +210,13 @@ class JarvisAlexaView(HomeAssistantView):
                 speech = _clean(fut.result().response.speech.get("plain", {}).get("speech", ""))
                 self._hass.bus.async_fire(
                     EVENT_LATE_ANSWER,
-                    {"device_id": device_id, "room": room, "text": text, "answer": speech},
+                    {"device_id": device_id, "room": room, "text": text, "answer": speech,
+                     "person": person},
                 )
-                self._record(device_id, room, text, speech, late=True)
+                self._record(device_id, room, text, speech, late=True, person_id=person_id)
 
             task.add_done_callback(_late)
-            self._record(device_id, room, text, "(still working)")
+            self._record(device_id, room, text, "(still working)", person_id=person_id)
             return self._reply(
                 "That one's taking a while. I'll say the answer on the speaker when it's ready.",
                 end=True,
@@ -217,7 +229,7 @@ class JarvisAlexaView(HomeAssistantView):
             return self._reply("Sorry, something went wrong. Please try again.", end=True)
 
         speech = _clean(result.response.speech.get("plain", {}).get("speech", "")) or "Done."
-        self._record(device_id, room, text, speech)
+        self._record(device_id, room, text, speech, person_id=person_id)
         attrs = {**attrs, "conversation_id": result.conversation_id}
         keep_open = bool(attrs.get("open")) or bool(
             getattr(result, "continue_conversation", False)
@@ -225,7 +237,8 @@ class JarvisAlexaView(HomeAssistantView):
         return self._reply(speech, end=not keep_open, attributes=attrs)
 
     def _record(
-        self, device_id: str, room: str, text: str, answer: str, late: bool = False
+        self, device_id: str, room: str, text: str, answer: str, late: bool = False,
+        person_id: str = "",
     ) -> None:
         async_dispatcher_send(
             self._hass,
@@ -236,6 +249,8 @@ class JarvisAlexaView(HomeAssistantView):
                 "text": text,
                 "answer": answer,
                 "late": late,
+                "person_id": person_id,
+                "person": self._people.name(person_id) if person_id else "",
                 "time": dt_util.utcnow().isoformat(),
             },
         )
@@ -276,6 +291,11 @@ class JarvisAlexaView(HomeAssistantView):
             ((payload.get("context") or {}).get("System") or {}).get("device") or {}
         ).get("deviceId", "")
         self._rooms.seen(device_id)
+        # Voice ID: only sent when Skill Personalization is on and the voice is known.
+        person_id = (
+            ((payload.get("context") or {}).get("System") or {}).get("person") or {}
+        ).get("personId", "")
+        self._people.seen(person_id)
 
         if kind == "LaunchRequest":
             attrs["open"] = True
@@ -321,7 +341,7 @@ class JarvisAlexaView(HomeAssistantView):
             if not text:
                 attrs["open"] = True
                 return self._reply("Sorry, I didn't catch that. What was it?", end=False, attributes=attrs)
-            return await self._answer(payload, text, attrs, device_id)
+            return await self._answer(payload, text, attrs, device_id, person_id)
 
         return self._reply("Sorry, I can't do that one.", end=True)
 

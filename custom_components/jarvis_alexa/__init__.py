@@ -23,7 +23,7 @@ from .const import (
     DOMAIN,
 )
 from .cinema import async_refresh, async_sessions
-from .rooms import RoomMap
+from .rooms import PeopleMap, RoomMap
 from .verify import AlexaVerifier
 from .view import CertificateView, JarvisAlexaView, WrongPathView
 
@@ -34,11 +34,17 @@ SET_ROOM_SCHEMA = vol.Schema(
     {vol.Required("device_id"): cv.string, vol.Required("room"): cv.string}
 )
 FORGET_SCHEMA = vol.Schema({vol.Required("device_id"): cv.string})
+SET_PERSON_SCHEMA = vol.Schema(
+    {vol.Required("person_id"): cv.string, vol.Required("name"): cv.string}
+)
+FORGET_PERSON_SCHEMA = vol.Schema({vol.Required("person_id"): cv.string})
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     rooms = RoomMap(hass)
     await rooms.async_load()
+    people = PeopleMap(hass)
+    await people.async_load()
     data = {**entry.data, **entry.options}
     verifier = AlexaVerifier(hass, data[CONF_SKILL_ID])
     view = JarvisAlexaView(
@@ -46,6 +52,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         data[CONF_PATH_TOKEN],
         verifier,
         rooms,
+        people,
         data.get(CONF_AGENT_ID) or DEFAULT_AGENT_ID,
         data.get(CONF_VOICE, DEFAULT_VOICE),
     )
@@ -63,7 +70,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         registered.__dict__.update(
             {k: v for k, v in view.__dict__.items() if k.startswith("_")}
         )
-    store[entry.entry_id] = {"rooms": rooms}
+    store[entry.entry_id] = {"rooms": rooms, "people": people}
 
     async def set_room(call: ServiceCall) -> None:
         rooms.set_room(call.data["device_id"], call.data["room"])
@@ -73,6 +80,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.services.async_register(DOMAIN, "set_room", set_room, SET_ROOM_SCHEMA)
     hass.services.async_register(DOMAIN, "forget_speaker", forget, FORGET_SCHEMA)
+
+    async def set_person(call: ServiceCall) -> None:
+        people.set_room(call.data["person_id"], call.data["name"])
+
+    async def forget_person(call: ServiceCall) -> None:
+        people.forget(call.data["person_id"])
+
+    hass.services.async_register(DOMAIN, "set_person", set_person, SET_PERSON_SCHEMA)
+    hass.services.async_register(DOMAIN, "forget_person", forget_person, FORGET_PERSON_SCHEMA)
 
     async def cinema_sessions(call: ServiceCall) -> ServiceResponse:
         return await async_sessions(
@@ -131,4 +147,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.data[DOMAIN].pop(entry.entry_id, None)
         hass.services.async_remove(DOMAIN, "set_room")
         hass.services.async_remove(DOMAIN, "forget_speaker")
+        hass.services.async_remove(DOMAIN, "set_person")
+        hass.services.async_remove(DOMAIN, "forget_person")
     return ok

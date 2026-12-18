@@ -59,5 +59,8 @@ class LastRequestSensor(SensorEntity):
             "room": self._last.get("room"),
             "device_id": self._last.get("device_id"),
             "late": self._last.get("late"),
+            "person": self._last.get("person"),
+            "person_id": self._last.get("person_id"),
             "speakers": rooms,
+            "people": self.hass.data[DOMAIN][self._entry.entry_id]["people"].devices,
         }

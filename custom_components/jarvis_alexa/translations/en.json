@@ -60,6 +60,30 @@
           "description": "Part of a film's title, to show only that film."
         }
       }
+    },
+    "set_person": {
+      "name": "Name a voice",
+      "description": "Names the person an Alexa voice ID belongs to (Skill Personalization).",
+      "fields": {
+        "person_id": {
+          "name": "Person ID",
+          "description": "From the Last request sensor's person_id."
+        },
+        "name": {
+          "name": "Name",
+          "description": "The person's name, e.g. Jase."
+        }
+      }
+    },
+    "forget_person": {
+      "name": "Forget a voice",
+      "description": "Removes a voice ID from the people list.",
+      "fields": {
+        "person_id": {
+          "name": "Person ID",
+          "description": "The voice ID to forget."
+        }
+      }
     }
   }
 }

@@ -14,6 +14,22 @@ forget_speaker:
       required: true
       selector:
         text:
+set_person:
+  fields:
+    person_id:
+      required: true
+      selector:
+        text:
+    name:
+      required: true
+      selector:
+        text:
+forget_person:
+  fields:
+    person_id:
+      required: true
+      selector:
+        text:
 
 cinema_sessions:
   fields:
