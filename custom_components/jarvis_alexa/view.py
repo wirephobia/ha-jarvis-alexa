@@ -332,15 +332,20 @@ class JarvisAlexaView(HomeAssistantView):
             if _QUIT.match(text):
                 self._record(device_id, self._rooms.room(device_id), text, "Goodbye.")
                 return self._reply("Goodbye.", end=True)
+            if not text and attrs.get("conversation_id"):
+                # Jarvis asked something and Alexa didn't turn the answer into words
+                # (short answers like "me" can come through empty): ask again.
+                self._record(device_id, self._rooms.room(device_id), "(answer not caught)", "Sorry, I didn't catch that.", person_id=person_id)
+                return self._reply(
+                    "Sorry, I didn't catch that. Could you say it again?", end=False,
+                    attributes=attrs, reprompt="Could you say that again?",
+                )
             if not text:
                 attrs["open"] = True
                 return self._reply(
                     "Jarvis here. What can I do for you?", end=False, attributes=attrs,
                     reprompt="What can I do for you?",
                 )
-            if not text:
-                attrs["open"] = True
-                return self._reply("Sorry, I didn't catch that. What was it?", end=False, attributes=attrs)
             return await self._answer(payload, text, attrs, device_id, person_id)
 
         return self._reply("Sorry, I can't do that one.", end=True)
