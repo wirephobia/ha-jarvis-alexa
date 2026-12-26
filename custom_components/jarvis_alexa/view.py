@@ -131,13 +131,13 @@ class JarvisAlexaView(HomeAssistantView):
 
     # ---------- the conversation ----------
 
-    async def _converse(
-        self, text: str, conversation_id: str | None, room: str, person: str = ""
-    ) -> conversation.ConversationResult:
+    @staticmethod
+    def _instructions(room: str, person: str) -> str:
+        """Extra system prompt for one Alexa session: who is speaking, and where."""
         where = (
             f"the {room}" if room else "a room that isn't known yet"
         )
-        extra = (
+        return (
             f"This request was spoken to an Alexa speaker in {where} and your reply "
             "will be read aloud there by Alexa. 'Here' or 'this room' means that room. "
             + (
@@ -154,6 +154,10 @@ class JarvisAlexaView(HomeAssistantView):
             )
             + "Reply in short plain spoken sentences, with no lists or formatting."
         )
+
+    async def _converse(
+        self, text: str, conversation_id: str | None, room: str, extra: str, note: str = ""
+    ) -> conversation.ConversationResult:
         # Room-less device commands ("turn on the lights") get the speaker's room,
         # so Home Assistant's own sentences can handle them like an area satellite.
         if room and _ROOMLESS_COMMAND.match(text) and not _NAMES_A_PLACE.search(text):
@@ -170,7 +174,7 @@ class JarvisAlexaView(HomeAssistantView):
             return local
         kwargs: dict[str, Any] = {
             "hass": self._hass,
-            "text": text,
+            "text": f"{note}{text}",
             "conversation_id": conversation_id,
             "context": Context(),
             "language": "en",
@@ -187,13 +191,23 @@ class JarvisAlexaView(HomeAssistantView):
     ) -> web.Response:
         room = self._rooms.room(device_id)
         person = self._people.name(person_id) if person_id else ""
+        # Claude refuses a follow-up whose system prompt differs from the one the
+        # conversation started with, and Alexa often recognises the voice in one turn
+        # but not the next. So the instructions are fixed for the whole session, and a
+        # newly recognised voice is mentioned in the message instead.
+        note = ""
+        if "instructions" not in attrs:
+            attrs = {**attrs, "instructions": self._instructions(room, person), "person": person}
+        elif person and person != attrs.get("person"):
+            note = f"(The person speaking now is {person}.) "
+            attrs = {**attrs, "person": person}
         started = dt_util.utcnow()
         self._hass.bus.async_fire(
             EVENT_REQUEST,
             {"device_id": device_id, "room": room, "text": text, "person": person},
         )
         task = self._hass.async_create_task(
-            self._converse(text, attrs.get("conversation_id"), room, person),
+            self._converse(text, attrs.get("conversation_id"), room, attrs["instructions"], note),
             "jarvis_alexa converse",
         )
 
