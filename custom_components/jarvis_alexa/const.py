@@ -24,6 +24,11 @@ EVENT_REQUEST = "jarvis_alexa_request"
 EVENT_LATE_ANSWER = "jarvis_alexa_late_answer"
 SIGNAL_REQUEST = "jarvis_alexa_request_signal"
 
+# Optional Home Assistant script that may play an answer on the room's own speaker.
+# It returns {"handled": true} when it has; otherwise Alexa speaks the answer.
+REPLY_SCRIPT = "jarvis_alexa_reply"
+REPLY_SCRIPT_TIMEOUT = 1.5
+
 STORAGE_KEY = "jarvis_alexa_rooms"
 PEOPLE_STORAGE_KEY = "jarvis_alexa_people"
 STORAGE_VERSION = 1

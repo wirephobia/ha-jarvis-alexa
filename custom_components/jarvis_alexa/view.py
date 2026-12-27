@@ -28,6 +28,8 @@ from .const import (
     EVENT_REQUEST,
     MAX_SPEECH_CHARS,
     PROGRESSIVE_AFTER,
+    REPLY_SCRIPT,
+    REPLY_SCRIPT_TIMEOUT,
     SIGNAL_REQUEST,
 )
 from .rooms import PeopleMap, RoomMap
@@ -104,6 +106,37 @@ class JarvisAlexaView(HomeAssistantView):
     @staticmethod
     def _empty() -> web.Response:
         return web.json_response({"version": "1.0", "response": {}})
+
+    @staticmethod
+    def _silent() -> web.Response:
+        """End the session without a word: the answer plays on the room's speaker."""
+        return web.json_response({"version": "1.0", "response": {"shouldEndSession": True}})
+
+    async def _played_on_speaker(
+        self, device_id: str, room: str, text: str, answer: str, needs_reply: bool
+    ) -> bool:
+        """Offer the answer to the Home Assistant script; True when it plays it."""
+        if not self._hass.services.has_service("script", REPLY_SCRIPT):
+            return False
+        try:
+            async with asyncio.timeout(REPLY_SCRIPT_TIMEOUT):
+                result = await self._hass.services.async_call(
+                    "script",
+                    REPLY_SCRIPT,
+                    {
+                        "device_id": device_id,
+                        "room": room,
+                        "text": text,
+                        "answer": answer,
+                        "needs_reply": needs_reply,
+                    },
+                    blocking=True,
+                    return_response=True,
+                )
+        except Exception as err:  # noqa: BLE001 - Alexa speaks the answer instead
+            _LOGGER.warning("The %s script failed, Alexa answers instead: %r", REPLY_SCRIPT, err)
+            return False
+        return isinstance(result, dict) and result.get("handled") is True
 
     async def _progressive(self, payload: dict[str, Any], text: str) -> None:
         """Tell the person we're working on it (Alexa's progressive response)."""
@@ -243,11 +276,17 @@ class JarvisAlexaView(HomeAssistantView):
             return self._reply("Sorry, something went wrong. Please try again.", end=True)
 
         speech = _clean(result.response.speech.get("plain", {}).get("speech", "")) or "Done."
-        self._record(device_id, room, text, speech, person_id=person_id)
         attrs = {**attrs, "conversation_id": result.conversation_id}
         keep_open = bool(attrs.get("open")) or bool(
             getattr(result, "continue_conversation", False)
         )
+        # Alexa must speak anything that needs an answer, or nobody would be listening.
+        played = await self._played_on_speaker(
+            device_id, room, text, speech, keep_open or speech.endswith("?")
+        )
+        self._record(device_id, room, text, speech, person_id=person_id)
+        if played:
+            return self._silent()
         return self._reply(speech, end=not keep_open, attributes=attrs)
 
     def _record(
