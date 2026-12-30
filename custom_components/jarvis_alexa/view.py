@@ -32,6 +32,7 @@ from .const import (
     REPLY_SCRIPT_TIMEOUT,
     SIGNAL_REQUEST,
 )
+from .phrases import HOLDING_CLIPS, STILL_WORKING_CLIP, Clip
 from .rooms import PeopleMap, RoomMap
 from .verify import AlexaVerifier, VerificationError
 
@@ -75,6 +76,7 @@ class JarvisAlexaView(HomeAssistantView):
         self._people = people
         self._agent_id = agent_id
         self._voice = voice
+        self._last_clip: Clip | None = None
 
     # ---------- replies ----------
 
@@ -90,9 +92,10 @@ class JarvisAlexaView(HomeAssistantView):
         end: bool,
         attributes: dict[str, Any] | None = None,
         reprompt: str | None = None,
+        ssml: str | None = None,
     ) -> web.Response:
         response: dict[str, Any] = {
-            "outputSpeech": {"type": "SSML", "ssml": self._ssml(text)},
+            "outputSpeech": {"type": "SSML", "ssml": ssml or self._ssml(text)},
             "shouldEndSession": end,
         }
         if not end:
@@ -138,7 +141,13 @@ class JarvisAlexaView(HomeAssistantView):
             return False
         return isinstance(result, dict) and result.get("handled") is True
 
-    async def _progressive(self, payload: dict[str, Any], text: str) -> None:
+    def _next_clip(self) -> Clip:
+        """A random waiting phrase, never the same one twice running."""
+        clip = random.choice([c for c in HOLDING_CLIPS if c != self._last_clip])
+        self._last_clip = clip
+        return clip
+
+    async def _progressive(self, payload: dict[str, Any], ssml: str) -> None:
         """Tell the person we're working on it (Alexa's progressive response)."""
         system = (payload.get("context") or {}).get("System") or {}
         endpoint = system.get("apiEndpoint")
@@ -153,7 +162,7 @@ class JarvisAlexaView(HomeAssistantView):
                 headers={"Authorization": f"Bearer {token}"},
                 json={
                     "header": {"requestId": request_id},
-                    "directive": {"type": "VoicePlayer.Speak", "speech": self._ssml(text)},
+                    "directive": {"type": "VoicePlayer.Speak", "speech": ssml},
                 },
                 timeout=aiohttp.ClientTimeout(total=2),
             ) as resp:
@@ -244,9 +253,12 @@ class JarvisAlexaView(HomeAssistantView):
             "jarvis_alexa converse",
         )
 
+        clip_ends = 0.0  # seconds after the start of this request
         done, _ = await asyncio.wait({task}, timeout=PROGRESSIVE_AFTER)
         if not done:
-            await self._progressive(payload, random.choice(HOLDING_PHRASES))
+            clip = self._next_clip()
+            await self._progressive(payload, clip.ssml)
+            clip_ends = (dt_util.utcnow() - started).total_seconds() + clip.seconds
             remaining = ANSWER_DEADLINE - (dt_util.utcnow() - started).total_seconds()
             done, _ = await asyncio.wait({task}, timeout=max(remaining, 0.1))
 
@@ -265,8 +277,7 @@ class JarvisAlexaView(HomeAssistantView):
             task.add_done_callback(_late)
             self._record(device_id, room, text, "(still working)", person_id=person_id)
             return self._reply(
-                "That one's taking a while. I'll say the answer on the speaker when it's ready.",
-                end=True,
+                STILL_WORKING_CLIP.words, end=True, ssml=STILL_WORKING_CLIP.ssml,
             )
 
         try:
@@ -281,9 +292,13 @@ class JarvisAlexaView(HomeAssistantView):
             getattr(result, "continue_conversation", False)
         )
         # Alexa must speak anything that needs an answer, or nobody would be listening.
-        played = await self._played_on_speaker(
-            device_id, room, text, speech, keep_open or speech.endswith("?")
-        )
+        needs_reply = keep_open or speech.endswith("?")
+        if not needs_reply:
+            # A Sonos refuses the answer while Alexa is still talking on it, so let the
+            # waiting phrase finish first (within the time Alexa allows us).
+            elapsed = (dt_util.utcnow() - started).total_seconds()
+            await asyncio.sleep(max(min(clip_ends, ANSWER_DEADLINE) - elapsed, 0))
+        played = await self._played_on_speaker(device_id, room, text, speech, needs_reply)
         self._record(device_id, room, text, speech, person_id=person_id)
         if played:
             return self._silent()
@@ -422,13 +437,6 @@ class WrongPathView(HomeAssistantView):
         return web.Response(status=404)
 
 
-HOLDING_PHRASES = (
-    "One moment.",
-    "Just checking.",
-    "Give me a moment.",
-    "One second.",
-    "Hold on.",
-)
 _QUIT = re.compile(
     r"^(alexa\s+)?(stop|exit|quit|cancel|end|finish|bye|goodbye|good\s*bye|"
     r"no( thanks| thank you)?|nothing( else)?|that'?s (all|it)|that is (all|it)|"
