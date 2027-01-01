@@ -32,7 +32,7 @@ from .const import (
     REPLY_SCRIPT_TIMEOUT,
     SIGNAL_REQUEST,
 )
-from .phrases import HOLDING_CLIPS, STILL_WORKING_CLIP, Clip
+from .phrases import HOLDING_CLIPS, NOT_CAUGHT_CLIP, STILL_WORKING_CLIP, Clip, question_clip
 from .rooms import PeopleMap, RoomMap
 from .verify import AlexaVerifier, VerificationError
 
@@ -93,6 +93,7 @@ class JarvisAlexaView(HomeAssistantView):
         attributes: dict[str, Any] | None = None,
         reprompt: str | None = None,
         ssml: str | None = None,
+        reprompt_ssml: str | None = None,
     ) -> web.Response:
         response: dict[str, Any] = {
             "outputSpeech": {"type": "SSML", "ssml": ssml or self._ssml(text)},
@@ -100,7 +101,7 @@ class JarvisAlexaView(HomeAssistantView):
         }
         if not end:
             response["reprompt"] = {
-                "outputSpeech": {"type": "SSML", "ssml": self._ssml(reprompt or "Anything else?")}
+                "outputSpeech": {"type": "SSML", "ssml": reprompt_ssml or self._ssml(reprompt or "Anything else?")}
             }
         return web.json_response(
             {"version": "1.0", "sessionAttributes": attributes or {}, "response": response}
@@ -302,7 +303,13 @@ class JarvisAlexaView(HomeAssistantView):
         self._record(device_id, room, text, speech, person_id=person_id)
         if played:
             return self._silent()
-        return self._reply(speech, end=not keep_open, attributes=attrs)
+        # A question we have a recording of is asked in Jarvis's own voice, and again
+        # if nobody answers.
+        clip = question_clip(speech)
+        ssml = clip.ssml if clip else None
+        return self._reply(
+            speech, end=not keep_open, attributes=attrs, ssml=ssml, reprompt_ssml=ssml,
+        )
 
     def _record(
         self, device_id: str, room: str, text: str, answer: str, late: bool = False,
@@ -408,8 +415,8 @@ class JarvisAlexaView(HomeAssistantView):
                 # (short answers like "me" can come through empty): ask again.
                 self._record(device_id, self._rooms.room(device_id), "(answer not caught)", "Sorry, I didn't catch that.", person_id=person_id)
                 return self._reply(
-                    "Sorry, I didn't catch that. Could you say it again?", end=False,
-                    attributes=attrs, reprompt="Could you say that again?",
+                    NOT_CAUGHT_CLIP.words, end=False, attributes=attrs,
+                    ssml=NOT_CAUGHT_CLIP.ssml, reprompt_ssml=NOT_CAUGHT_CLIP.ssml,
                 )
             if not text:
                 attrs["open"] = True
