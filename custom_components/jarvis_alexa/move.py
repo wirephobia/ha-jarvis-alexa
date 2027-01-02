@@ -120,7 +120,7 @@ class DeviceMover:
             "device_id": device.id,
             "area_id": area_hits[0],
             "user_id": call.context.user_id,
-            "request": call.context.parent_id,
+            "request": {call.context.id, call.context.parent_id} - {None},
             "until": time.monotonic() + PENDING_SECONDS,
         }
         return {
@@ -137,7 +137,7 @@ class DeviceMover:
             or pending["user_id"] != call.context.user_id
         ):
             return {"status": "nothing_waiting", "message": "Nothing has moved. Start again with confirmed off."}
-        if pending["request"] and pending["request"] == call.context.parent_id:
+        if pending["request"] & {call.context.id, call.context.parent_id}:
             # The same spoken request can't ask the question and answer it.
             return {"status": "needs_yes", "message": "Nothing has moved. The person has not answered yet: ask, then wait."}
         self._pending = None
