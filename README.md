@@ -13,6 +13,8 @@ Assistant over its Home Assistant Cloud address.
 - Each Alexa speaker's ID is remembered; name its room with `jarvis_alexa.set_room` so
   "here" means that room. `sensor.jarvis_for_alexa_last_request` shows the last request,
   its answer and the speakers seen.
+- `jarvis_alexa.move_device` moves a device to another existing area in two steps: the first
+  call says what would move, and a later request with `confirmed` on moves it.
 
 Setup: add the integration with the skill ID, then paste the endpoint from the notification
 into the Alexa developer console (Endpoint → HTTPS), and paste

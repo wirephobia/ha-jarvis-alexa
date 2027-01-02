@@ -23,6 +23,7 @@ from .const import (
     DOMAIN,
 )
 from .cinema import async_refresh, async_sessions
+from .move import DeviceMover
 from .rooms import PeopleMap, RoomMap
 from .verify import AlexaVerifier
 from .view import CertificateView, JarvisAlexaView, WrongPathView
@@ -105,6 +106,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         supports_response=SupportsResponse.ONLY,
     )
 
+    mover = DeviceMover(hass)
+
+    async def move_device(call: ServiceCall) -> ServiceResponse:
+        return mover.handle(call)
+
+    hass.services.async_register(
+        DOMAIN, "move_device", move_device,
+        vol.Schema({
+            vol.Optional("device", default=""): cv.string,
+            vol.Optional("area", default=""): cv.string,
+            vol.Optional("confirmed", default=False): cv.boolean,
+        }),
+        supports_response=SupportsResponse.ONLY,
+    )
+
     # Keep the cinema sessions fresh in the background, so answers are instant.
     from datetime import timedelta
 
@@ -149,4 +165,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.services.async_remove(DOMAIN, "forget_speaker")
         hass.services.async_remove(DOMAIN, "set_person")
         hass.services.async_remove(DOMAIN, "forget_person")
+        hass.services.async_remove(DOMAIN, "move_device")
     return ok

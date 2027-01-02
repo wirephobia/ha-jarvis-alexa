@@ -84,6 +84,24 @@
           "description": "The voice ID to forget."
         }
       }
+    },
+    "move_device": {
+      "name": "Move a device to another area",
+      "description": "In two steps. First with a device and an area: says what would move. Then, in a later request, with confirmed on: moves it.",
+      "fields": {
+        "device": {
+          "name": "Device",
+          "description": "The device's name, or part of it."
+        },
+        "area": {
+          "name": "Area",
+          "description": "The name of an area that already exists."
+        },
+        "confirmed": {
+          "name": "Confirmed",
+          "description": "On only after the person has said yes to the move just described."
+        }
+      }
     }
   }
 }

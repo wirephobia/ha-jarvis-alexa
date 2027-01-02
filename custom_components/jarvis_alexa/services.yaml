@@ -45,3 +45,18 @@ cinema_sessions:
       example: dune
       selector:
         text:
+
+move_device:
+  fields:
+    device:
+      example: back garden extension lead
+      selector:
+        text:
+    area:
+      example: unused
+      selector:
+        text:
+    confirmed:
+      default: false
+      selector:
+        boolean:
